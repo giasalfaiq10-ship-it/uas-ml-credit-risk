@@ -75,3 +75,52 @@ with col2:
     c3.metric("Recall", f"{rec*100:.1f}%")
     c4.metric("F1-Score", f"{f1*100:.1f}%")
     st.caption("Model: Logistic Regression | Data: Loan Prediction Dataset")
+st.markdown("---")
+st.subheader("📊 Visualisasi Evaluasi Model")
+
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.metrics import confusion_matrix
+
+col1, col2, col3 = st.columns(3)
+
+# 1. CONFUSION MATRIX
+with col1:
+    cm = confusion_matrix(y_test, y_pred)
+    fig, ax = plt.subplots(figsize=(4, 3.5))
+    im = ax.imshow(cm, cmap='Blues')
+    ax.set_title("Confusion Matrix", fontsize=12, fontweight='bold')
+    ax.set_xlabel("Prediksi")
+    ax.set_ylabel("Aktual")
+    ax.set_xticks([0, 1]); ax.set_xticklabels(['LUNAS', 'GAGAL'])
+    ax.set_yticks([0, 1]); ax.set_yticklabels(['LUNAS', 'GAGAL'])
+    for i in range(2):
+        for j in range(2):
+            ax.text(j, i, cm[i, j], ha='center', va='center', fontsize=14, fontweight='bold')
+    st.pyplot(fig)
+
+# 2. FEATURE IMPORTANCE - dari Logistic Regression
+with col2:
+    fitur = ['ApplicantIncome', 'CoapplicantIncome', 'LoanAmount', 'Loan_Term', 'Credit_History', 'Married', 'Education']
+    nilai = np.abs(model.coef_[0])
+    idx = np.argsort(nilai)[::-1]
+    fitur = [fitur[i] for i in idx]
+    nilai = [nilai[i] for i in idx]
+    fig, ax = plt.subplots(figsize=(4, 3.5))
+    ax.barh(fitur, nilai, color='#0B6CFF')
+    ax.set_title("Fitur Paling Berpengaruh", fontsize=12, fontweight='bold')
+    ax.invert_yaxis()
+    st.pyplot(fig)
+
+# 3. DISTRIBUSI PROBABILITAS
+with col3:
+    proba = model.predict_proba(X_test)[:, 1]
+    fig, ax = plt.subplots(figsize=(4, 3.5))
+    ax.hist(proba[y_test==0], bins=15, alpha=0.7, label='LUNAS', color='#3B82F6')
+    ax.hist(proba[y_test==1], bins=15, alpha=0.7, label='GAGAL BAYAR', color='#F97316')
+    ax.set_title("Distribusi Probabilitas", fontsize=12, fontweight='bold')
+    ax.set_xlabel("Probabilitas GAGAL BAYAR")
+    ax.legend(fontsize=8)
+    st.pyplot(fig)
+
+st.info("💡 Confusion Matrix = bukti akurasi, Feature Importance = fitur paling ngaruh, Distribusi = seberapa yakin model.")
