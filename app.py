@@ -1,126 +1,96 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix, classification_report
+from sklearn.preprocessing import LabelEncoder
 
-st.set_page_config(page_title="Prediksi Gagal Bayar Pinjaman", layout="wide")
-st.title("Prediksi Gagal Bayar Pinjaman")
-st.write("UAS Machine Learning - Model Logistic Regression")
+st.set_page_config(page_title="Prediksi Risiko Kredit", layout="wide")
+st.title("📊 Prediksi Risiko Kredit - UAS Machine Learning")
+st.write("Dataset asli: 12.220 total data (9.776 Train 80% + 2.444 Test 20%)")
 
-# Data dummy latih (biar langsung jalan di Streamlit)
-np.random.seed(42)
-n = 500
-data = pd.DataFrame({
-    'ApplicantIncome': np.random.randint(2000, 20000, n),
-    'CoapplicantIncome': np.random.randint(0, 10000, n),
-    'LoanAmount': np.random.randint(50, 500, n),
-    'Loan_Amount_Term': np.random.choice([120, 180, 360], n),
-    'Credit_History': np.random.choice([0, 1], n, p=[0.2, 0.8]),
-    'Married': np.random.choice([0, 1], n),
-    'Education': np.random.choice([0, 1], n),
-})
-data['Loan_Status'] = ((data['Credit_History']==1) & (data['ApplicantIncome']>5000)).astype(int)
+@st.cache_data
+def load_data():
+    train = pd.read_csv("credit_risk_train_80.csv")
+    test = pd.read_csv("credit_risk_test_20.csv")
+    return train, test
 
-X = data.drop('Loan_Status', axis=1)
-y = data['Loan_Status']
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-model = LogisticRegression(max_iter=1000)
+df_train, df_test = load_data()
+
+st.subheader("1. Gambaran Dataset")
+c1, c2, c3 = st.columns(3)
+c1.metric("Data Training (80%)", f"{len(df_train):,}")
+c2.metric("Data Testing (20%)", f"{len(df_test):,}")
+c3.metric("Total Data", f"{len(df_train)+len(df_test):,}")
+st.dataframe(df_train.head(10))
+
+cat_cols = ['person_home_ownership', 'loan_intent', 'loan_grade', 'cb_person_default_on_file']
+le_dict = {}
+for col in cat_cols:
+    le = LabelEncoder()
+    df_train[col] = le.fit_transform(df_train[col].astype(str))
+    # test: samakan dengan train, kalau ada nilai baru ganti ke kelas pertama
+    df_test[col] = df_test[col].astype(str).apply(lambda x: x if x in list(le.classes_) else le.classes_[0])
+    df_test[col] = le.transform(df_test[col])
+    le_dict[col] = le
+
+X_train = df_train.drop('loan_status', axis=1)
+y_train = df_train['loan_status']
+X_test = df_test.drop('loan_status', axis=1)
+y_test = df_test['loan_status']
+
+model = RandomForestClassifier(n_estimators=100, random_state=42)
 model.fit(X_train, y_train)
 y_pred = model.predict(X_test)
-
 acc = accuracy_score(y_test, y_pred)
-prec = precision_score(y_test, y_pred, zero_division=0)
-rec = recall_score(y_test, y_pred, zero_division=0)
-f1 = f1_score(y_test, y_pred, zero_division=0)
 
-col1, col2 = st.columns(2)
-with col1:
-    st.subheader("Form Peminjam")
-    gender = st.selectbox("Gender", ["Male", "Female"])
-    married = st.selectbox("Married", ["Yes", "No"])
-    dependents = st.selectbox("Dependents", ["0", "1", "2", "3+"])
-    education = st.selectbox("Education", ["Graduate", "Not Graduate"])
-    self_emp = st.selectbox("Self Employed", ["Yes", "No"])
-    app_inc = st.number_input("Applicant Income", value=5000)
-    coapp_inc = st.number_input("Coapplicant Income", value=0)
-    loan_amt = st.number_input("Loan Amount", value=150)
-    loan_term = st.selectbox("Loan Amount Term", [120, 180, 360])
-    credit_hist = st.selectbox("Credit History", [1.0, 0.0])
-    prop_area = st.selectbox("Property Area", ["Urban", "Semiurban", "Rural"])
+st.subheader("2. Evaluasi Model (Diuji di Data Test 20% Asli)")
+st.metric("Akurasi Model", f"{acc:.2%}")
+st.text(classification_report(y_test, y_pred))
 
-    if st.button("Prediksi"):
-        input_data = pd.DataFrame([[app_inc, coapp_inc, loan_amt, loan_term, credit_hist, 1 if married=="Yes" else 0, 1 if education=="Graduate" else 0]], columns=X.columns)
-        prob = model.predict_proba(input_data)[0][1]
-        pred = model.predict(input_data)[0]
-        st.session_state['prob'] = prob
-        st.session_state['pred'] = pred
+col_a, col_b = st.columns(2)
+with col_a:
+    st.write("**Confusion Matrix**")
+    fig, ax = plt.subplots()
+    sns.heatmap(confusion_matrix(y_test, y_pred), annot=True, fmt='d', cmap='Blues', ax=ax)
+    ax.set_xlabel('Prediksi'); ax.set_ylabel('Asli')
+    st.pyplot(fig)
+with col_b:
+    st.write("**Fitur Paling Berpengaruh**")
+    imp = pd.Series(model.feature_importances_, index=X_train.columns).sort_values(ascending=True)
+    fig2, ax2 = plt.subplots()
+    imp.plot(kind='barh', ax=ax2)
+    st.pyplot(fig2)
 
-with col2:
-    st.subheader("Hasil Prediksi")
-    if 'pred' in st.session_state:
-        if st.session_state['pred'] == 1:
-            st.error(f"GAGAL BAYAR (1) - Probabilitas: {st.session_state['prob']*100:.1f}%")
-        else:
-            st.success(f"LUNAS (0) - Probabilitas: {(1-st.session_state['prob'])*100:.1f}%")
-        st.progress(float(st.session_state['prob']))
+st.subheader("3. Coba Prediksi Nasabah Baru")
+c1, c2, c3 = st.columns(3)
+with c1:
+    age = st.number_input("Umur", 18, 90, 30)
+    income = st.number_input("Pendapatan / Tahun", 0, 1000000, 50000)
+    home = st.selectbox("Kepemilikan Rumah", ['MORTGAGE','OWN','RENT','OTHER'])
+    emp = st.number_input("Lama Bekerja (tahun)", 0.0, 60.0, 5.0)
+with c2:
+    intent = st.selectbox("Tujuan Pinjaman", ['DEBTCONSOLIDATION','EDUCATION','HOMEIMPROVEMENT','MEDICAL','PERSONAL','VENTURE'])
+    grade = st.selectbox("Grade Pinjaman", ['A','B','C','D','E','F','G'])
+    amnt = st.number_input("Jumlah Pinjaman", 500, 40000, 10000)
+    rate = st.number_input("Suku Bunga (%)", 5.0, 25.0, 11.0)
+with c3:
+    percent = st.number_input("Loan Percent Income", 0.0, 1.0, 0.2)
+    default = st.selectbox("Pernah Gagal Bayar Sebelumnya?", ['Y', 'N'])
+    cred_hist = st.number_input("Panjang Riwayat Kredit (tahun)", 2, 30, 5)
+
+if st.button("Prediksi"):
+    input_data = pd.DataFrame([[age, income, home, emp, intent, grade, amnt, rate, percent, default, cred_hist]],
+        columns=['person_age','person_income','person_home_ownership','person_emp_length','loan_intent','loan_grade','loan_amnt','loan_int_rate','loan_percent_income','cb_person_default_on_file','cb_person_cred_hist_length'])
+    for col, le in le_dict.items():
+        input_data[col] = le.transform(input_data[col].astype(str))
+    input_data = input_data[X_train.columns]
+    pred = model.predict(input_data)[0]
+    proba = model.predict_proba(input_data)[0]
+    if pred == 1:
+        st.error(f"⚠️ GAGAL BAYAR - Probabilitas Gagal: {proba[1]:.2%}")
     else:
-        st.info("Isi form lalu klik Prediksi")
-
-    st.subheader("Evaluasi Model")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Accuracy", f"{acc*100:.1f}%")
-    c2.metric("Precision", f"{prec*100:.1f}%")
-    c3.metric("Recall", f"{rec*100:.1f}%")
-    c4.metric("F1-Score", f"{f1*100:.1f}%")
-    st.caption("Model: Logistic Regression | Data: Loan Prediction Dataset")
-st.markdown("---")
-st.subheader("📊 Visualisasi Evaluasi Model")
-
-import matplotlib.pyplot as plt
-import numpy as np
-from sklearn.metrics import confusion_matrix
-
-col1, col2, col3 = st.columns(3)
-
-# 1. CONFUSION MATRIX
-with col1:
-    cm = confusion_matrix(y_test, y_pred)
-    fig, ax = plt.subplots(figsize=(4, 3.5))
-    im = ax.imshow(cm, cmap='Blues')
-    ax.set_title("Confusion Matrix", fontsize=12, fontweight='bold')
-    ax.set_xlabel("Prediksi")
-    ax.set_ylabel("Aktual")
-    ax.set_xticks([0, 1]); ax.set_xticklabels(['LUNAS', 'GAGAL'])
-    ax.set_yticks([0, 1]); ax.set_yticklabels(['LUNAS', 'GAGAL'])
-    for i in range(2):
-        for j in range(2):
-            ax.text(j, i, cm[i, j], ha='center', va='center', fontsize=14, fontweight='bold')
-    st.pyplot(fig)
-
-# 2. FEATURE IMPORTANCE - dari Logistic Regression
-with col2:
-    fitur = ['ApplicantIncome', 'CoapplicantIncome', 'LoanAmount', 'Loan_Term', 'Credit_History', 'Married', 'Education']
-    nilai = np.abs(model.coef_[0])
-    idx = np.argsort(nilai)[::-1]
-    fitur = [fitur[i] for i in idx]
-    nilai = [nilai[i] for i in idx]
-    fig, ax = plt.subplots(figsize=(4, 3.5))
-    ax.barh(fitur, nilai, color='#0B6CFF')
-    ax.set_title("Fitur Paling Berpengaruh", fontsize=12, fontweight='bold')
-    ax.invert_yaxis()
-    st.pyplot(fig)
-
-# 3. DISTRIBUSI PROBABILITAS
-with col3:
-    proba = model.predict_proba(X_test)[:, 1]
-    fig, ax = plt.subplots(figsize=(4, 3.5))
-    ax.hist(proba[y_test==0], bins=15, alpha=0.7, label='LUNAS', color='#3B82F6')
-    ax.hist(proba[y_test==1], bins=15, alpha=0.7, label='GAGAL BAYAR', color='#F97316')
-    ax.set_title("Distribusi Probabilitas", fontsize=12, fontweight='bold')
-    ax.set_xlabel("Probabilitas GAGAL BAYAR")
-    ax.legend(fontsize=8)
-    st.pyplot(fig)
-
-st.info("💡 Confusion Matrix = bukti akurasi, Feature Importance = fitur paling ngaruh, Distribusi = seberapa yakin model.")
+        st.success(f"✅ LUNAS - Probabilitas Lunas: {proba[0]:.2%}")
+    
